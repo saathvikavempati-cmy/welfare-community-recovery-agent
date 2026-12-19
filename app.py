@@ -150,6 +150,8 @@ def sign_out_citizen(everywhere: bool = False) -> None:
     st.session_state["_forget_cookie"] = True
     _end_session(token, everywhere)
     _forget_navigation(CITIZEN_NAV_KEYS)
+    for key in [k for k in st.session_state if str(k).startswith("scheme_chat_")]:
+        del st.session_state[key]  # the "Ask about this scheme" conversations
     leave_workspace()
 
 

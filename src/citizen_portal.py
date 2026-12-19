@@ -507,17 +507,43 @@ def _ai_section(db, user_id: int, check: dict) -> None:
                  call_id=shown["call_id"], created=shown["created_at"])
         for tip in r["next_steps"]:
             st.markdown(f"- {tip}")
+    _scheme_chat(db, user_id, check["scheme_id"])
+
+
+def chat_key(user_id: int, scheme_id: str) -> str:
+    """Session key of the conversation: one per signed-in citizen and scheme, kept for this session."""
+    return f"scheme_chat_{user_id}_{scheme_id}"
+
+
+def _scheme_chat(db, user_id: int, scheme_id: str) -> None:
     st.markdown("**Ask about this scheme**")
-    question = st.text_input("Your question", key=f"ask_{check['scheme_id']}", max_chars=300,
-                             placeholder="For example: which documents do I need?")
-    if st.button("Ask", key=f"ask_btn_{check['scheme_id']}") and question.strip():
+    st.caption("Answers come only from this scheme's configured rules and documents. "
+               "You can ask follow-up questions; the conversation is kept until you sign out.")
+    key = chat_key(user_id, scheme_id)
+    turns = st.session_state.setdefault(key, [])
+    for turn in turns:
+        with st.chat_message("user"):
+            st.text(turn["question"])
+        with st.chat_message("assistant"):
+            ai_panel("Answer from scheme information", turn["answer"], model=turn["model"],
+                     call_id=turn["call_id"], created=turn["created_at"])
+    with st.form(f"ask_form_{scheme_id}", clear_on_submit=True, border=False):
+        question = st.text_input("Your question", key=f"ask_{scheme_id}", max_chars=300,
+                                 placeholder="For example: I don't have identity proof with me. What can I do?")
+        asked = st.form_submit_button("Ask", key=f"ask_btn_{scheme_id}")
+    if asked and question.strip():
         with st.spinner("Asking the AI service…"):
-            answer = ai_service.answer_scheme_question(db, user_id, check["scheme_id"], question)
+            answer = ai_service.answer_scheme_question(db, user_id, scheme_id, question, history=turns)
         if answer["status"] == "OK":
-            ai_panel("Answer from scheme information", answer["result"]["answer"], model=answer["model"],
-                     call_id=answer["call_id"], created=answer["created_at"])
+            turns.append({"question": " ".join(question.split())[:300], "answer": answer["result"]["answer"],
+                          "topic": answer["result"].get("topic"), "model": answer["model"],
+                          "call_id": answer["call_id"], "created_at": answer["created_at"]})
+            st.rerun()
         else:
             st.error(answer["message"])
+    if turns and st.button("Clear conversation", key=f"ask_clear_{scheme_id}"):
+        st.session_state[key] = []
+        st.rerun()
 
 
 def _check_actions(check: dict) -> None:
